@@ -7,8 +7,8 @@ Workipedia의 CI/CD는 **GitHub Actions** 기반으로 구성되어 있으며, �
 - **`Workipedia-ai`** : FastAPI 이미지를 빌드해 GHCR에 push하고, AI EC2에 SSH로 배포한다.
 - **`Workipedia-infra`** : 배포 경계(런타임 환경, Docker Compose)를 소유하고 Compose 문법을 검증한다.
 
-즉, **코드 레포는 "산출물(이미지/정적 파일)을 만들어 올리는 것"**까지 책임지고,
-**infra 레포는 "그 산출물을 서버에서 어떻게 띄우는지"**를 책임진다.
+즉, 코드 레포는 " **산출물(이미지/정적 파일)을 만들어 올리는 것**"까지 책임지고,
+infra 레포는 "**그 산출물을 서버에서 어떻게 띄우는지**"를 책임진다.
 
 ---
 
@@ -30,7 +30,7 @@ Workipedia의 CI/CD는 **GitHub Actions** 기반으로 구성되어 있으며, �
 | 📁 Object Storage | AWS S3 Upload Bucket |
 | 🖥 Frontend | Vue 3, Vite, Node.js 24 |
 
-> 백엔드 런타임은 Java 21 / Spring Boot 3.x 이며, BE EC2(`t3.large`)에서 Docker Compose로
+> 백엔드 런타임은 Java 21 / Spring Boot 3.5.14 이며, BE EC2(`t3.large`)에서 Docker Compose로
 > `backend`, `redis`, `elasticsearch` 컨테이너를 함께 구동한다.
 > AI 런타임은 Python 3.14 / FastAPI 이며, 별도 AI EC2에서 Docker Compose로 구동한다.
 > 프론트엔드는 컨테이너 없이 S3 정적 호스팅 + CloudFront로 서비스한다.
@@ -99,6 +99,8 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 
 ## 4️⃣ Backend CD 파이프라인 — Build and Deploy (`deploy.yml`)
 
+<details>
+
 `main` 브랜치에 push되면 실행된다.
 `concurrency: production-deploy` + `cancel-in-progress: false`로 묶여 있어 **동시 배포가 겹치지 않도록** 직렬화되며, 진행 중인 배포를 중간에 끊지 않는다.
 
@@ -130,9 +132,11 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 [이미지: GitHub Actions의 build → deploy Job 성공 화면]
 [이미지: 서버에서 docker compose ps로 backend/redis/elasticsearch healthy 상태]
 
+</details>
 ---
 
 ## 5️⃣ Frontend CD 파이프라인 — Build and Deploy Frontend (`deploy.yml`)
+<details>
 
 `main` 브랜치에 push되거나 `workflow_dispatch`로 **수동 실행**할 수 있다.
 `concurrency: frontend-production-deploy` + `cancel-in-progress: true`로 묶여 있어, **새 배포가 들어오면 진행 중이던 이전 배포는 취소**하고 최신 결과만 반영한다.
@@ -164,9 +168,12 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 [이미지: GitHub Actions의 Build and Deploy Frontend Job 성공 화면]
 [이미지: CloudFront invalidation 완료 / S3 버킷 dist 업로드 결과]
 
+</details>
 ---
 
 ## 6️⃣ AI CD 파이프라인 — Build and Deploy (`deploy.yml`)
+
+<details>
 
 `main` 브랜치에 push되면 실행된다. 구조는 백엔드와 동일하게 **이미지 빌드 → GHCR push → SSH 배포**이며,
 `concurrency: production-deploy` + `cancel-in-progress: false`로 동시 배포를 직렬화한다.
@@ -197,7 +204,7 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 
 [이미지: GitHub Actions의 AI build → deploy Job 성공 화면]
 [이미지: AI 서버에서 /api/v1/health 응답 / docker compose ps 상태]
-
+</details>
 ---
 
 ## 7️⃣ Infra 레포와의 분리 — 배포 경계 (`Workipedia-infra`)
@@ -255,7 +262,7 @@ Cloudflare DNS
 
 ```text
 [ Backend ]                    [ AI ]                         [ Frontend ]
-push (main)                    push (main)                    push (main) / 수동
+push (main)                    push (main)                    push (main)
   └─> deploy.yml                 └─> deploy.yml                  └─> deploy.yml
         ├─ 이미지 → GHCR push          ├─ 이미지 → GHCR push           ├─ npm ci → build:widget → build
         └─ SSH 접속                    └─ SSH 접속                     ├─ S3 sync (--delete)
