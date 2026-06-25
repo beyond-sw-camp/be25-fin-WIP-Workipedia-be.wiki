@@ -4,6 +4,7 @@ Workipedia의 CI/CD는 **GitHub Actions** 기반으로 구성되어 있으며, �
 
 - **`Workipedia-be`** : 백엔드 이미지를 빌드해 GHCR에 push하고, 운영 EC2에 SSH로 배포한다.
 - **`Workipedia-fe`** : Vue 정적 파일을 빌드해 S3에 업로드하고 CloudFront 캐시를 무효화한다.
+- **`Workipedia-ai`** : FastAPI 이미지를 빌드해 GHCR에 push하고, AI EC2에 SSH로 배포한다.
 - **`Workipedia-infra`** : 배포 경계(런타임 환경, Docker Compose)를 소유하고 Compose 문법을 검증한다.
 
 즉, **코드 레포는 "산출물(이미지/정적 파일)을 만들어 올리는 것"**까지 책임지고,
@@ -23,7 +24,7 @@ Workipedia의 CI/CD는 **GitHub Actions** 기반으로 구성되어 있으며, �
 | 🗄 Database | AWS RDS MariaDB |
 | ⚡ Cache | Redis |
 | 🔎 Search | Elasticsearch (nori analyzer) |
-| 🧠 AI Serving | FastAPI on EC2, Docker Compose |
+| 🧠 AI Serving | FastAPI on EC2, Docker Compose (Python 3.14) |
 | 🧬 Vector DB | Qdrant on EC2, Docker Compose |
 | 📦 Registry | GitHub Container Registry (GHCR) |
 | 📁 Object Storage | AWS S3 Upload Bucket |
@@ -31,6 +32,7 @@ Workipedia의 CI/CD는 **GitHub Actions** 기반으로 구성되어 있으며, �
 
 > 백엔드 런타임은 Java 21 / Spring Boot 3.x 이며, BE EC2(`t3.large`)에서 Docker Compose로
 > `backend`, `redis`, `elasticsearch` 컨테이너를 함께 구동한다.
+> AI 런타임은 Python 3.14 / FastAPI 이며, 별도 AI EC2에서 Docker Compose로 구동한다.
 > 프론트엔드는 컨테이너 없이 S3 정적 호스팅 + CloudFront로 서비스한다.
 
 ---
@@ -48,17 +50,18 @@ Workipedia의 CI/CD는 **GitHub Actions** 기반으로 구성되어 있으며, �
 
 ---
 
-## 2️⃣ 전체 파이프라인 개요 (이미지 추가 예정)
+## 2️⃣ 전체 파이프라인 개요
 
 ```text
                   [ PR → dev/main ]                 [ push → main ]
                           │                                │
    BE  ───────────  check.yml (bootJar 검증) ───────  deploy.yml ── build → GHCR push → SSH 배포
    FE  ───────────  check.yml (build 검증) ─────────  deploy.yml ── build → S3 sync → CloudFront 무효화
+   AI  ───────────  check.yml (import 검증) ────────  deploy.yml ── build → GHCR push → SSH 배포
    Infra ─────────  validate.yml (compose 검증) ─────  (배포 경계 / 서버에서 deploy.sh 실행)
 ```
 
-- **CI(검증)**: PR이 올라오면 각 레포의 `check.yml`(BE/FE) / `validate.yml`(infra)이 빌드·문법 검증을 수행한다.
+- **CI(검증)**: PR이 올라오면 각 레포의 `check.yml`(BE/FE/AI) / `validate.yml`(infra)이 빌드·문법 검증을 수행한다.
 - **CD(배포)**: `main`에 push되면 각 레포의 `deploy.yml`이 산출물을 빌드해 운영 환경에 반영한다.
 
 ---
@@ -81,13 +84,20 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 3. **Install dependencies** — `npm ci`로 의존성을 설치한다.
 4. **Type-check and build** — `npm run build`로 타입 체크와 빌드가 통과하는지 검증한다.
 
+### AI Check (`Workipedia-ai`)
+
+1. **Checkout** — 레포 코드를 체크아웃한다.
+2. **Set up Python** — Python 3.14를 설치하고 pip 캐시를 활성화한다.
+3. **Install dependencies** — `pip install -r requirements.txt`로 의존성을 설치한다.
+4. **Check import** — `python -c "from app.main import app"`으로 FastAPI 앱이 정상 로딩되는지 검증한다. (`LLM_PROVIDER`, `EMBEDDING_PROVIDER`, `QDRANT_HOST/PORT`를 검증용 값으로 주입)
+
 > 빌드가 실패하면 PR 체크가 실패로 표시되어 머지를 막는다.
 
-[이미지: PR 화면의 Backend Check / Frontend Check ✅ 통과 표시]
+[이미지: PR 화면의 Backend / Frontend / AI Check ✅ 통과 표시]
 
 ---
 
-## 4️⃣ Backend CD 파이프라인 — Build and Deploy (`deploy.yml`) (이미지 추가 예정)
+## 4️⃣ Backend CD 파이프라인 — Build and Deploy (`deploy.yml`)
 
 `main` 브랜치에 push되면 실행된다.
 `concurrency: production-deploy` + `cancel-in-progress: false`로 묶여 있어 **동시 배포가 겹치지 않도록** 직렬화되며, 진행 중인 배포를 중간에 끊지 않는다.
@@ -122,7 +132,7 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 
 ---
 
-## 5️⃣ Frontend CD 파이프라인 — Build and Deploy Frontend (`deploy.yml`) (이미지 추가 예정)
+## 5️⃣ Frontend CD 파이프라인 — Build and Deploy Frontend (`deploy.yml`)
 
 `main` 브랜치에 push되거나 `workflow_dispatch`로 **수동 실행**할 수 있다.
 `concurrency: frontend-production-deploy` + `cancel-in-progress: true`로 묶여 있어, **새 배포가 들어오면 진행 중이던 이전 배포는 취소**하고 최신 결과만 반영한다.
@@ -156,7 +166,41 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 
 ---
 
-## 6️⃣ Infra 레포와의 분리 — 배포 경계 (`Workipedia-infra`)
+## 6️⃣ AI CD 파이프라인 — Build and Deploy (`deploy.yml`)
+
+`main` 브랜치에 push되면 실행된다. 구조는 백엔드와 동일하게 **이미지 빌드 → GHCR push → SSH 배포**이며,
+`concurrency: production-deploy` + `cancel-in-progress: false`로 동시 배포를 직렬화한다.
+
+### 🅰️ Job 1. Build and Push (이미지 빌드)
+
+1. **Checkout** — 코드 체크아웃
+2. **Set up Docker Buildx** — 멀티 캐시 빌드 환경 구성
+3. **Log in to GHCR** — `GITHUB_TOKEN`으로 GHCR 로그인
+4. **Build and push image** — FastAPI 이미지를 빌드해 GHCR에 push
+   - 태그: `:${{ github.sha }}` (커밋 SHA) + `:latest`
+   - GitHub Actions 캐시(`type=gha`)로 빌드 속도 향상
+
+### 🅱️ Job 2. Deploy (서버 배포)
+
+`build` Job 성공 후 실행되며, `timeout-minutes: 20` 제한이 걸려 있다.
+
+1. **Configure SSH** — 배포용 SSH 키를 등록하고 `known_hosts`를 설정한다.
+2. **Log in to GHCR on AI server** — AI 서버에서 GHCR에 로그인한다.
+3. **Deploy AI** — SSH로 AI 서버에 접속해 다음을 수행한다.
+   - infra 레포 디렉터리에서 `git pull --ff-only`로 최신화
+   - `./scripts/deploy.sh ai` 실행 → AI Compose `config 검증 → pull → up -d → ps`
+   - **헬스체크**: `http://127.0.0.1:8000/api/v1/health`가 응답할 때까지 10초 간격으로 최대 40회(약 6.7분) 폴링
+   - 정상 기동 시 `docker image prune -f`로 이전 이미지 정리 후 종료
+   - **실패 시** ai 컨테이너 로그 200줄을 출력하고 비정상 종료(exit 1)
+
+> AI 임베딩은 컨테이너가 아니라 AI EC2 호스트에 systemd로 설치한 **Ollama**를 사용하며, FastAPI 컨테이너는 `host.docker.internal`로 호스트 Ollama에 접근한다. 벡터 저장소(Qdrant)는 별도 EC2를 사용한다.
+
+[이미지: GitHub Actions의 AI build → deploy Job 성공 화면]
+[이미지: AI 서버에서 /api/v1/health 응답 / docker compose ps 상태]
+
+---
+
+## 7️⃣ Infra 레포와의 분리 — 배포 경계 (`Workipedia-infra`)
 
 코드 레포가 산출물을 만들면, infra 레포가 **그 산출물을 어떤 환경으로 띄울지**를 책임진다.
 
@@ -164,7 +208,9 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
   - 각 서비스에 **healthcheck** 정의 (redis ping, ES cluster health, backend `/actuator/health`)
   - `depends_on: condition: service_healthy`로 의존 서비스가 정상일 때만 backend 기동
   - 네트워크 분리: 외부 노출용 `app` / 내부 전용 `data`(internal)
-- `scripts/deploy.sh` — `config → pull → up -d --remove-orphans → ps` 순서로 배포 수행
+- `ai/docker-compose.yml` — FastAPI 컨테이너(`8000`) 정의
+- `qdrant/docker-compose.yml` — Qdrant 벡터 DB 컨테이너(`6333`) 정의
+- `scripts/deploy.sh <be|ai|qdrant>` — `config → pull → up -d --remove-orphans → ps` 순서로 배포 수행
 - `.env`와 secret은 **Git에 올리지 않고** 서버에 직접 배치 (`.env.example` 참고)
 
 ### Infra Validate (`validate.yml`)
@@ -179,7 +225,7 @@ docker compose config --quiet
 
 ---
 
-## 7️⃣ AWS 운영 아키텍처 (이미지 추가 예정)
+## 8️⃣ AWS 운영 아키텍처
 
 배포된 산출물이 실제로 동작하는 운영 환경 구조는 다음과 같다.
 
@@ -193,36 +239,36 @@ Cloudflare DNS
                                 ├─ Elasticsearch (container, nori)
                                 ├─> RDS MariaDB
                                 ├─> S3 Upload Bucket (사용자 업로드)
-                                └─> AI EC2 (FastAPI, Docker Compose)
+                                └─> AI EC2 (FastAPI, Docker Compose)   ← AI deploy.yml이 배포
+                                       ├─ Ollama (호스트 systemd, 임베딩)
                                        └─> Qdrant EC2 (Vector DB)
 ```
 
 - **FE**: Vue 빌드 결과(`dist/`)를 S3 FE Bucket에 sync하고 CloudFront로 서비스
 - **BE**: CloudFront `/api/*` → ALB → EC2의 Spring Boot(`8080`)로 라우팅
 - **DB**: 로컬 컨테이너가 아닌 RDS MariaDB 사용
-- **AI/Vector**: AI(FastAPI)와 Qdrant는 각각 별도 EC2에서 Docker Compose로 구동
+- **AI/Vector**: AI(FastAPI)와 Qdrant는 각각 별도 EC2에서 Docker Compose로 구동, BE가 AI를 `8000`으로 내부 호출
 
 ---
 
-## 8️⃣ 배포 흐름 한눈에 보기 (이미지 추가 예정)
+## 9️⃣ 배포 흐름 한눈에 보기
 
 ```text
-[ Backend ]                              [ Frontend ]
-개발자 push (main)                        개발자 push (main) / 수동 실행
-   └─> deploy.yml                            └─> deploy.yml
-         ├─ build: 이미지 → GHCR push             ├─ npm ci → build:widget → build
-         └─ deploy: SSH 접속                      ├─ S3 sync (--delete)
-               ├─ infra git pull                  └─ CloudFront /* 무효화
-               ├─ deploy.sh be
-               ├─ /actuator/health UP 확인
-               └─ 성공: 이미지 정리 / 실패: 로그 덤프
+[ Backend ]                    [ AI ]                         [ Frontend ]
+push (main)                    push (main)                    push (main) / 수동
+  └─> deploy.yml                 └─> deploy.yml                  └─> deploy.yml
+        ├─ 이미지 → GHCR push          ├─ 이미지 → GHCR push           ├─ npm ci → build:widget → build
+        └─ SSH 접속                    └─ SSH 접속                     ├─ S3 sync (--delete)
+              ├─ infra git pull              ├─ infra git pull             └─ CloudFront /* 무효화
+              ├─ deploy.sh be                ├─ deploy.sh ai
+              ├─ /actuator/health 확인        ├─ /api/v1/health 확인
+              └─ 성공: 정리 / 실패: 로그       └─ 성공: 정리 / 실패: 로그
 ```
 
 ---
 
-## 9️⃣ 향후 개선 사항
+## 🔟 향후 개선 사항
 
 - **배포 알림(Slack 등)**: 현재 워크플로우에는 배포 성공/실패 알림이 없다. 헬스체크 실패 시 Slack/메일 알림 추가 검토.
-- **테스트 단계 추가**: 현재 CI는 BE `bootJar` / FE `build` 검증까지만 수행한다. 단위/통합 테스트 단계 추가 검토.
-- **롤백 전략**: BE는 SHA 태그 기반 수동 롤백이 가능하나 자동화 미구성. FE는 이전 빌드 산출물 보관/되돌리기 절차 미구성.
-
+- **테스트 단계 추가**: 현재 CI는 BE `bootJar` / FE `build` / AI `import` 검증까지만 수행한다. 단위/통합 테스트 단계 추가 검토.
+- **롤백 전략**: BE·AI는 SHA 태그 기반 수동 롤백이 가능하나 자동화 미구성. FE는 이전 빌드 산출물 보관/되돌리기 절차 미구성.
