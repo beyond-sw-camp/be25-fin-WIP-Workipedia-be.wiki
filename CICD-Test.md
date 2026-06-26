@@ -100,6 +100,8 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 
 ## 4️⃣ Backend CD 파이프라인 — Build and Deploy (`deploy.yml`)
 
+<img width="1200" height="300" alt="backendDeploy" src="https://github.com/user-attachments/assets/43ce9b58-7ddc-46d3-951b-2410ab2e4a38" />
+
 <details>
 
 `main` 브랜치에 push되면 실행된다.
@@ -139,6 +141,8 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 
 ## 5️⃣ Frontend CD 파이프라인 — Build and Deploy Frontend (`deploy.yml`)
 
+<img width="1200" height="300" alt="FrontDeploy" src="https://github.com/user-attachments/assets/d7a68e69-be73-45ec-a430-e398cd2e7fec" />
+
 <details>
 
 `main` 브랜치에 push되거나 `workflow_dispatch`로 **수동 실행**할 수 있다.
@@ -176,6 +180,8 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 ---
 
 ## 6️⃣ AI CD 파이프라인 — Build and Deploy (`deploy.yml`)
+
+<img width="1200" height="300" alt="AIDeploy" src="https://github.com/user-attachments/assets/8084d09d-b071-4013-aada-617514b26f1e" />
 
 <details>
 
@@ -243,6 +249,8 @@ ASG가 새 AI EC2를 생성하면 Launch Template의 User Data가 실행된다.
 ---
 
 ## 7️⃣ Infra 레포와의 분리 — 배포 경계 (`Workipedia-infra`)
+
+<img width="1200" height="300" alt="InfraDeploy" src="https://github.com/user-attachments/assets/8c029890-c0e8-4b52-aa5a-03d41d15b061" />
 
 코드 레포가 산출물을 만들면, infra 레포가 **그 산출물을 어떤 환경으로 띄울지**를 책임진다.
 
