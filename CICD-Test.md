@@ -181,7 +181,7 @@ PR(`dev`, `main` 대상)이 생성되면 실행되어, 머지 전에 **빌드가
 
 ## 6️⃣ AI CD 파이프라인 — Build and Deploy (`deploy.yml`)
 
-<img width="1200" height="300" alt="AIDeploy" src="https://github.com/user-attachments/assets/8084d09d-b071-4013-aada-617514b26f1e" />
+<img width="1200" height="500" alt="AI파이프라인" src="https://github.com/user-attachments/assets/b691f79c-82f8-4504-ba1f-0f7f33efd988" />
 
 <details>
 
